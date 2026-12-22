@@ -510,3 +510,10 @@ variable "worker_imdsv2_required" {
     Check first that no workload still uses IMDSv1.
   EOT
 }
+
+# Passed to aws-lambda-sns-slack-alerts and aws-cf-reverse-proxy; see lambda_runtime there for why it is an input.
+variable "lambda_runtime" {
+  type        = string
+  default     = "nodejs26.x"
+  description = "Node.js runtime of the monitoring Lambdas. The default needs AWS provider 6.58 or later; nodejs22.x works on 5.x."
+}

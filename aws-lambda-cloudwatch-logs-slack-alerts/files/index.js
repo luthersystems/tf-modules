@@ -1,7 +1,6 @@
 'use strict';
 
 const { SecretsManager } = require('@aws-sdk/client-secrets-manager');
-const url = require('url');
 const https = require('https');
 const zlib = require('zlib');
 
@@ -20,40 +19,39 @@ const DANGER_MESSAGES = ["error", "exception", "fatal"];
 const WARNING_MESSAGES = ["warn"];
 
 
-function postMessage(message, callback) {
+// Resolves with Slack's response. Rejects when the webhook URL cannot be read
+// or Slack cannot be reached, so the invocation fails and Lambda retries it.
+async function postMessage(message) {
     const body = JSON.stringify(message);
-    secretsManager.getSecretValue({SecretId: webHookUrlSecretId}, (err, data) => {
-        if (err) {
-            console.error("Error retrieving secret", err);
-            callback({});
-            return;
-        }
+    let webHookUrl;
+    try {
+        const data = await secretsManager.getSecretValue({SecretId: webHookUrlSecretId});
+        webHookUrl = data.SecretString;
+    } catch (err) {
+        console.error("Error retrieving secret", err);
+        throw err;
+    }
 
-        const webHookUrl = data.SecretString;
-        const options = url.parse(webHookUrl);
-        options.method = 'POST';
-        options.headers = {
-            'Content-Type': 'application/json',
-            'Content-Length': Buffer.byteLength(body)
-        };
-        const postReq = https.request(options, (res) => {
+    return new Promise((resolve, reject) => {
+        const postReq = https.request(new URL(webHookUrl), {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Content-Length': Buffer.byteLength(body)
+            }
+        }, (res) => {
             const chunks = [];
             res.setEncoding('utf8');
             res.on('data', (chunk) => chunks.push(chunk));
-            res.on('end', () => {
-                if (callback) {
-                    callback({
-                        body: chunks.join(''),
-                        statusCode: res.statusCode,
-                        statusMessage: res.statusMessage
-                    });
-                }
-            });
-            return res;
+            res.on('error', reject);
+            res.on('end', () => resolve({
+                body: chunks.join(''),
+                statusCode: res.statusCode,
+                statusMessage: res.statusMessage
+            }));
         });
-
-        postReq.write(body);
-        postReq.end();
+        postReq.on('error', reject);
+        postReq.end(body);
     });
 }
 
@@ -77,7 +75,7 @@ function getSeverityLevel(message) {
     return severity;
 }
 
-function processEvents(events, callback) {
+async function processEvents(events) {
     console.log(JSON.stringify(events));
 
     const messages = events.map( (e) => e.message).join('\n');
@@ -90,13 +88,11 @@ function processEvents(events, callback) {
     if (severity == "Low") {
         if (minSeverityLevel !== 'LOW') {
             console.info("Ignoring low severity event");
-            callback(null);
             return;
         }
     } else if (severity == "Medium") {
         if (minSeverityLevel !== 'MED') {
             console.info("ignoring medium severity event");
-            callback(null);
             return;
         }
         color = '#e2d43b';
@@ -118,17 +114,15 @@ function processEvents(events, callback) {
         attachments : attachment
     };
 
-    postMessage(slackMessage, (response) => {
-        if (response.statusCode < 400) {
-            console.info('Message posted successfully');
-            callback(null);
-        } else if (response.statusCode < 500) {
-            console.error(`Error posting message to Slack API: ${response.statusCode} - ${response.statusMessage}`);
-            callback(null);
-        } else {
-            callback(`Server error when processing message: ${response.statusCode} - ${response.statusMessage}`);
-        }
-    });
+    const response = await postMessage(slackMessage);
+    if (response.statusCode < 400) {
+        console.info('Message posted successfully');
+    } else if (response.statusCode < 500) {
+        // Not thrown: a retry of a request that Slack rejects fails again.
+        console.error(`Error posting message to Slack API: ${response.statusCode} - ${response.statusMessage}`);
+    } else {
+        throw new Error(`Server error when processing message: ${response.statusCode} - ${response.statusMessage}`);
+    }
 }
 
 function parseEvent(logEvent, logGroupName, logStreamName) {
@@ -140,18 +134,20 @@ function parseEvent(logEvent, logGroupName, logStreamName) {
     };
 }
 
-exports.handler = (event, context, callback) => {
-    const payload = new Buffer(event.awslogs.data, 'base64');
-    zlib.gunzip(payload, (error, result) => {
-        if (error) {
-            console.error("Error unzipping event", error);
-            callback(null);
-            return;
-        }
-        const resultParsed = JSON.parse(result.toString('ascii'));
-        const parsedEvents = resultParsed.logEvents.map( (logEvent) => 
-            parseEvent(logEvent, resultParsed.logGroup, resultParsed.logStream)
-        );
-        processEvents(parsedEvents, callback);
-    });
+// async, not a callback: the Lambda runtime does not support callback handlers
+// from Node.js 24 on.
+exports.handler = async (event) => {
+    const payload = Buffer.from(event.awslogs.data, 'base64');
+    let result;
+    try {
+        result = zlib.gunzipSync(payload);
+    } catch (error) {
+        console.error("Error unzipping event", error);
+        return;
+    }
+    const resultParsed = JSON.parse(result.toString('ascii'));
+    const parsedEvents = resultParsed.logEvents.map( (logEvent) =>
+        parseEvent(logEvent, resultParsed.logGroup, resultParsed.logStream)
+    );
+    await processEvents(parsedEvents);
 };

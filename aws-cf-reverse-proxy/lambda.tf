@@ -61,7 +61,7 @@ resource "aws_lambda_function" "edge_function" {
   function_name = module.luthername_redirect_lambda[0].name
   role          = aws_iam_role.lambda_edge_role[0].arn
   handler       = "index.handler"
-  runtime       = "nodejs20.x"
+  runtime       = var.lambda_runtime
   publish       = true
   filename      = data.archive_file.lambda_edge_zip.output_path
 
