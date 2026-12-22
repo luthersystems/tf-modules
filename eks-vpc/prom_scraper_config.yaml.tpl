@@ -55,12 +55,45 @@ scrape_configs:
         target_label: __metrics_path__
         replacement: /api/v1/nodes/$1/proxy/metrics/cadvisor
     metric_relabel_configs:
+%{ if node_metrics ~}
+      # The node's own memory and disk (id "/"), and one series per running
+      # container, which shows a pod with no metrics port is up. Everything
+      # else is dropped here because AMP bills per ingested sample.
+      - source_labels: [__name__, id, container]
+        regex: "machine_memory_bytes;.*|container_(memory_working_set_bytes|fs_usage_bytes|fs_limit_bytes);/;.*|container_start_time_seconds;.+;.+"
+        action: keep
+%{ else ~}
       - source_labels: [__name__]
         regex: "node_cpu_seconds_total|node_memory_MemAvailable_bytes|node_memory_MemTotal_bytes|node_memory_MemFree_bytes"
         action: keep  # Retain critical node metrics
       - source_labels: [__name__]
         regex: ".*"
         action: drop  # Drop any unfiltered metrics
+%{ endif ~}
+%{ if node_metrics ~}
+
+  # Kubelet, for the free space of persistent volumes. cAdvisor does not
+  # report it, and a full Fabric volume stops the ledger.
+  - job_name: kubelet
+    scheme: https
+    authorization:
+      credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+    kubernetes_sd_configs:
+      - role: node
+    relabel_configs:
+      - replacement: kubernetes.default.svc:443
+        target_label: __address__
+      - source_labels: [__meta_kubernetes_node_name]
+        regex: (.+)
+        target_label: __metrics_path__
+        replacement: /api/v1/nodes/$1/proxy/metrics
+      - source_labels: [__meta_kubernetes_node_name]
+        target_label: node
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: "kubelet_volume_stats_(available|capacity)_bytes"
+        action: keep
+%{ endif ~}
 
   # Kubernetes API Servers
   - bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
