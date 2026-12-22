@@ -22,6 +22,11 @@ async function postMessage(message) {
         console.error("Error retrieving secret", err);
         throw err;
     }
+    // new URL's own error holds the whole string, and the Lambda runtime logs
+    // an error's properties, so it would put the webhook token in the logs.
+    if (!URL.canParse(webHookUrl)) {
+        throw new Error('The Slack webhook secret is not a valid URL');
+    }
 
     return new Promise((resolve, reject) => {
         const postReq = https.request(new URL(webHookUrl), {

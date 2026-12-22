@@ -19,6 +19,7 @@ const fs = require('node:fs');
 const https = require('node:https');
 const Module = require('node:module');
 const path = require('node:path');
+const { inspect } = require('node:util');
 const zlib = require('node:zlib');
 
 const root = path.join(__dirname, '..');
@@ -112,6 +113,16 @@ for (const [module, event] of modules) {
         await assert.rejects(loadHandler(module)(event, {}), /ECONNRESET/);
         secret = () => { throw new Error('AccessDenied'); };
         await assert.rejects(loadHandler(module)(event, {}), /AccessDenied/);
+    });
+
+    test(`${module}: keeps a malformed webhook secret out of its error`, async () => {
+        secret = () => ({ SecretString: 'hooks.slack.test/services/T/B/token' });
+        await assert.rejects(loadHandler(module)(event, {}), (err) => {
+            assert.match(err.message, /not a valid URL/);
+            assert.doesNotMatch(inspect(err, { showHidden: true }), /token/);
+            return true;
+        });
+        assert.equal(sent.length, 0);
     });
 
     test(`${module}: does not retry a request that Slack rejects`, async () => {
