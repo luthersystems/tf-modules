@@ -203,8 +203,9 @@ resource "aws_sns_topic_policy" "alerts" {
 
 # Only severity "page" tags the whole channel, so that a rule for something
 # that leaves time to act does not interrupt everyone. The default rules are
-# all "page". One message holds one alertname, so give all rules of the same
-# name the same severity.
+# all "page". The route groups by severity so that a message never mixes the
+# two: the template reads the severity that all its alerts share, and a mix
+# would post a page without the tag.
 resource "aws_prometheus_alert_manager_definition" "alerts" {
   count = local.alerts ? 1 : 0
 
@@ -254,6 +255,7 @@ alertmanager_config: |
       - project
       - environment
       - alertname
+      - severity
   receivers:
     - name: slack_alerts
       sns_configs:
