@@ -84,6 +84,17 @@ resource "aws_prometheus_rule_group_namespace" "alert_rules" {
   name         = "alert-rules"
   workspace_id = aws_prometheus_workspace.k8s[0].id
   data         = var.alert_rules != "" ? var.alert_rules : local.default_alert_rules
+
+  # The default rules expect a node exporter and a metrics page on every pod.
+  # Without those, the disk and memory rules never fire and ServiceDown fires
+  # for every other pod, so a new caller must bring its own rules. A caller
+  # that passes the webhook URL has the defaults already and keeps them.
+  lifecycle {
+    precondition {
+      condition     = !var.slack_alerts_enabled || var.alert_rules != ""
+      error_message = "slack_alerts_enabled needs alert_rules: the default rules do not fit the metrics this module collects."
+    }
+  }
 }
 
 data "aws_iam_policy_document" "alerts_publish" {
@@ -143,8 +154,12 @@ resource "aws_secretsmanager_secret" "slack_alerts_web_hook_url" {
   tags = module.luthername_slack_alerts_web_hook_url_secret.tags
 }
 
+# Only when the caller passes the URL. With slack_alerts_enabled alone the
+# secret starts empty and an operator puts the value, because a value set here
+# is readable in the Terraform state and must be passed on every run: a CI run
+# without it would destroy the alerting.
 resource "aws_secretsmanager_secret_version" "slack_alerts_web_hook_url_secret" {
-  count = local.alerts ? 1 : 0
+  count = local.alerts && var.slack_alerts_web_hook_url_secret != "" ? 1 : 0
 
   secret_id     = aws_secretsmanager_secret.slack_alerts_web_hook_url[0].id
   secret_string = var.slack_alerts_web_hook_url_secret
@@ -155,7 +170,7 @@ resource "aws_secretsmanager_secret_version" "slack_alerts_web_hook_url_secret" 
 }
 
 locals {
-  alerts = var.monitoring && var.slack_alerts_web_hook_url_secret != ""
+  alerts = var.monitoring && (var.slack_alerts_enabled || var.slack_alerts_web_hook_url_secret != "")
 }
 
 module "slack_sns_alert_lambda" {
@@ -192,7 +207,7 @@ resource "aws_prometheus_alert_manager_definition" "alerts" {
   workspace_id = aws_prometheus_workspace.k8s[0].id
   definition   = <<EOT
 template_files:
-  slack.luther.text.tmpl: !unsafe |
+  slack.luther.text.tmpl: |
     {{ define "slack.luther.text" -}}
     {{ with $data := . -}}
 
@@ -215,7 +230,7 @@ template_files:
     {{- end }}
     {{- end }}
     {{- end }}
-  slack.luther.title.tmpl: !unsafe |
+  slack.luther.title.tmpl: |
     {{ define "slack.luther.title" -}}
     [{{ .GroupLabels.project }}-{{ .GroupLabels.environment }}]
     {{- range .GroupLabels.SortedPairs }}
@@ -247,6 +262,11 @@ alertmanager_config: |
           key: severity
           value: SEV2
 EOT
+}
+
+output "slack_alerts_web_hook_url_secret_name" {
+  description = "Secrets Manager secret that holds the Slack webhook URL. With slack_alerts_enabled and no URL passed in, put the value here. Null when alerts are off."
+  value       = local.alerts ? aws_secretsmanager_secret.slack_alerts_web_hook_url[0].name : null
 }
 
 output "prometheus_workspace_id" {
@@ -569,6 +589,7 @@ resource "aws_prometheus_scraper" "k8s" {
     region              = var.aws_region
     scrape_interval     = var.prom_scrape_interval
     evaluation_interval = var.prom_eval_interval
+    node_metrics        = var.prom_node_metrics
     environment         = aws_eks_cluster.app.name
 
   })

@@ -269,3 +269,31 @@ variable "lambda_runtime" {
   default     = "nodejs26.x"
   description = "Node.js runtime of the monitoring Lambdas. The default needs AWS provider 6.58 or later; nodejs22.x works on 5.x."
 }
+
+variable "slack_alerts_enabled" {
+  type        = bool
+  default     = false
+  description = <<-EOT
+    Create the Slack alert route without passing the webhook URL. The secret is
+    created empty; put the URL in it by hand (output
+    slack_alerts_web_hook_url_secret_name). This keeps the URL out of the
+    Terraform state and out of every plan. Needs monitoring and alert_rules.
+    Passing slack_alerts_web_hook_url_secret still turns the route on as well.
+  EOT
+}
+
+variable "prom_node_metrics" {
+  type        = bool
+  default     = false
+  description = <<-EOT
+    Also collect node memory and disk, running containers and persistent
+    volume space. Without it the scraper stores none of them, so an alert on
+    them can never fire. Off by default because AMP bills per ingested sample.
+  EOT
+}
+
+variable "alert_rules" {
+  type        = string
+  default     = ""
+  description = "Prometheus rules file (YAML) for the alerts. Empty uses the eks-vpc default rules, which need a node exporter and a metrics page on every pod. Required with slack_alerts_enabled."
+}
