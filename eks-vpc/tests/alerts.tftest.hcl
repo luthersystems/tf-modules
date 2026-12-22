@@ -137,6 +137,28 @@ run "enabled_without_url" {
   }
 }
 
+run "enabled_without_rules" {
+  command = plan
+
+  # Only the monitoring resources: a mock cannot fill the EKS cluster's
+  # kubernetes_network_config block, which the worker user data reads.
+  plan_options {
+    target = [
+      aws_prometheus_scraper.k8s,
+      aws_prometheus_rule_group_namespace.alert_rules,
+      aws_prometheus_alert_manager_definition.alerts,
+      aws_secretsmanager_secret_version.slack_alerts_web_hook_url_secret,
+      module.slack_sns_alert_lambda,
+    ]
+  }
+
+  variables {
+    slack_alerts_enabled = true
+  }
+
+  expect_failures = [aws_prometheus_rule_group_namespace.alert_rules]
+}
+
 run "node_metrics_off" {
   command = plan
 

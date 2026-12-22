@@ -347,8 +347,9 @@ variable "slack_alerts_web_hook_url_secret" {
 }
 
 variable "alert_rules" {
-  type    = string
-  default = ""
+  description = "Prometheus rules file (YAML) for the alerts. Empty uses the default rules in monitoring.tf, which need a node exporter and a metrics page on every pod. Required with slack_alerts_enabled."
+  type        = string
+  default     = ""
 }
 
 variable "awslogs_driver" {
@@ -525,8 +526,8 @@ variable "slack_alerts_enabled" {
     Create the Slack alert route without passing the webhook URL. The secret is
     created empty; put the URL in it by hand (output
     slack_alerts_web_hook_url_secret_name). This keeps the URL out of the
-    Terraform state and out of every plan. Needs monitoring. Passing
-    slack_alerts_web_hook_url_secret still turns the route on as well.
+    Terraform state and out of every plan. Needs monitoring and alert_rules.
+    Passing slack_alerts_web_hook_url_secret still turns the route on as well.
   EOT
 }
 

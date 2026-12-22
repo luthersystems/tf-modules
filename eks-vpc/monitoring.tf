@@ -84,6 +84,17 @@ resource "aws_prometheus_rule_group_namespace" "alert_rules" {
   name         = "alert-rules"
   workspace_id = aws_prometheus_workspace.k8s[0].id
   data         = var.alert_rules != "" ? var.alert_rules : local.default_alert_rules
+
+  # The default rules expect a node exporter and a metrics page on every pod.
+  # Without those, the disk and memory rules never fire and ServiceDown fires
+  # for every other pod, so a new caller must bring its own rules. A caller
+  # that passes the webhook URL has the defaults already and keeps them.
+  lifecycle {
+    precondition {
+      condition     = !var.slack_alerts_enabled || var.alert_rules != ""
+      error_message = "slack_alerts_enabled needs alert_rules: the default rules do not fit the metrics this module collects."
+    }
+  }
 }
 
 data "aws_iam_policy_document" "alerts_publish" {
