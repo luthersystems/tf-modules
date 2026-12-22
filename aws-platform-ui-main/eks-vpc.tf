@@ -46,6 +46,7 @@ module "eks_vpc" {
   cni_enable_network_policy = var.cni_enable_network_policy
 
   slack_alerts_web_hook_url_secret = var.slack_alerts_web_hook_url_secret
+  lambda_runtime                   = var.lambda_runtime
 
   worker_volume_type = var.worker_volume_type
 

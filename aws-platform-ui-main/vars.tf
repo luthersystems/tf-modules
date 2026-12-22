@@ -262,3 +262,10 @@ variable "eks_worker_imdsv2_required" {
   default     = false
   description = "Require IMDSv2 on worker nodes, hop limit 2 (eks-vpc worker_imdsv2_required). Rolls every node; check first that no pod calls IMDSv1."
 }
+
+# Passed to eks-vpc; see lambda_runtime there for why it is an input.
+variable "lambda_runtime" {
+  type        = string
+  default     = "nodejs26.x"
+  description = "Node.js runtime of the monitoring Lambdas. The default needs AWS provider 6.58 or later; nodejs22.x works on 5.x."
+}

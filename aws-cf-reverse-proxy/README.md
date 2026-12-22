@@ -4,6 +4,10 @@ Quick and dirty reverse proxy with CF.
 
 It also supports hosting on a URL that simply does 302 redirects.
 
+With `use_302 = true` the redirect is a Lambda@Edge function on Node.js 26,
+which needs AWS provider 6.58 or later. On provider 5.x, set
+`lambda_runtime = "nodejs22.x"`.
+
 ## Optional WAFv2
 
 Set `web_acl_id` to a CLOUDFRONT-scope WAFv2 Web ACL ARN (must be created in

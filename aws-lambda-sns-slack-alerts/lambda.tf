@@ -112,7 +112,7 @@ resource "aws_lambda_function" "main" {
   source_code_hash = data.archive_file.lambda.output_base64sha256
   role             = aws_iam_role.lambda.arn
   handler          = "index.handler"
-  runtime          = "nodejs20.x"
+  runtime          = var.lambda_runtime
   description      = "subscribe to SNS events and post to slack"
 
   architectures = ["arm64"]

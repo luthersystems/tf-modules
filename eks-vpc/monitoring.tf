@@ -170,6 +170,7 @@ module "slack_sns_alert_lambda" {
   web_hook_url_secret_arn = aws_secretsmanager_secret.slack_alerts_web_hook_url[0].arn
   secret_kms_key_id       = local.slack_secret_kms_arn
   sns_topic_arn           = aws_sns_topic.alerts[0].arn
+  lambda_runtime          = var.lambda_runtime
 }
 
 resource "aws_sns_topic" "alerts" {
@@ -453,6 +454,7 @@ module "grafana_frontend" {
   app_target_domain = local.grafana_human_domain
   origin_url        = local.grafana_endpoint_url
   use_302           = true
+  lambda_runtime    = var.lambda_runtime
 
   providers = {
     aws           = aws
