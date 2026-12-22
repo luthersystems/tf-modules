@@ -201,6 +201,11 @@ resource "aws_sns_topic_policy" "alerts" {
   policy = data.aws_iam_policy_document.alerts_publish[0].json
 }
 
+# Only severity "page" tags the whole channel, so that a rule for something
+# that leaves time to act does not interrupt everyone. The default rules are
+# all "page". The route groups by severity so that a message never mixes the
+# two: the template reads the severity that all its alerts share, and a mix
+# would post a page without the tag.
 resource "aws_prometheus_alert_manager_definition" "alerts" {
   count = local.alerts ? 1 : 0
 
@@ -212,7 +217,7 @@ template_files:
     {{ with $data := . -}}
 
     {{ if eq .Status "firing" -}}
-    <!channel>: :scream_cat: {{len .Alerts.Firing}} active alerts in the group{{range .Alerts.Firing}} :fire:{{end}}
+    {{ if eq .CommonLabels.severity "page" }}<!channel>: {{ end }}:scream_cat: {{len .Alerts.Firing}} active alerts in the group{{range .Alerts.Firing}} :fire:{{end}}
     {{- else -}}
     :disappointed_relieved: All alerts in the group are resolved
     {{- end }}
@@ -250,6 +255,7 @@ alertmanager_config: |
       - project
       - environment
       - alertname
+      - severity
   receivers:
     - name: slack_alerts
       sns_configs:
