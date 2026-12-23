@@ -52,30 +52,70 @@ data "aws_iam_policy_document" "lambda" {
     resources = ["*"]
   }
 
-  statement {
-    sid     = "GetSlackWebHookSecret"
-    actions = ["secretsmanager:GetSecretValue"]
+  dynamic "statement" {
+    for_each = local.chatbot ? [] : [1]
+    content {
+      sid     = "GetSlackWebHookSecret"
+      actions = ["secretsmanager:GetSecretValue"]
 
-    resources = [
-      var.web_hook_url_secret_arn,
-    ]
+      resources = [
+        var.web_hook_url_secret_arn,
+      ]
+    }
   }
 
-  statement {
-    sid     = "DecryptSecrets"
-    actions = ["kms:Decrypt"]
+  dynamic "statement" {
+    for_each = local.chatbot ? [] : [1]
+    content {
+      sid     = "DecryptSecrets"
+      actions = ["kms:Decrypt"]
 
-    condition {
-      test     = "StringEquals"
-      variable = "kms:ViaService"
-      values   = ["secretsmanager.${var.aws_region}.amazonaws.com"]
+      condition {
+        test     = "StringEquals"
+        variable = "kms:ViaService"
+        values   = ["secretsmanager.${var.aws_region}.amazonaws.com"]
+      }
+
+      resources = [data.aws_kms_key.secret[0].arn]
     }
+  }
 
-    resources = [data.aws_kms_key.secret.arn]
+  dynamic "statement" {
+    for_each = local.chatbot ? [1] : []
+    content {
+      sid       = "PublishToChatbotTopic"
+      actions   = ["sns:Publish"]
+      resources = [var.chatbot_topic_arn]
+    }
+  }
+
+  # SNS encrypts the message with the publisher's permissions. The key is not
+  # named because its ID is not in the topic's ARN. Its own policy decides who
+  # may use it, and kms:ViaService limits this to messages for SNS.
+  dynamic "statement" {
+    for_each = local.chatbot ? [1] : []
+    content {
+      sid       = "EncryptForChatbotTopic"
+      actions   = ["kms:GenerateDataKey", "kms:Decrypt"]
+      resources = ["arn:${local.chatbot_arn[1]}:kms:${local.chatbot_arn[3]}:${local.chatbot_arn[4]}:key/*"]
+
+      condition {
+        test     = "StringEquals"
+        variable = "kms:ViaService"
+        values   = ["sns.${local.chatbot_arn[3]}.amazonaws.com"]
+      }
+    }
   }
 }
 
+locals {
+  chatbot     = var.chatbot_topic_arn != ""
+  chatbot_arn = split(":", var.chatbot_topic_arn)
+}
+
 data "aws_kms_key" "secret" {
+  count = local.chatbot ? 0 : 1
+
   key_id = var.secret_kms_key_id
 }
 
@@ -129,7 +169,9 @@ resource "aws_lambda_function" "main" {
   }
 
   environment {
-    variables = {
+    variables = local.chatbot ? {
+      chatbotTopicArn = var.chatbot_topic_arn
+      } : {
       slackChannel           = var.slack_channel
       webHookUrlSecretId     = var.web_hook_url_secret_arn
       webHookUrlSecretRegion = var.web_hook_url_secret_region == "" ? var.aws_region : var.web_hook_url_secret_region

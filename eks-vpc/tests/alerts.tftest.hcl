@@ -1,7 +1,7 @@
-# Pins how the Slack alert route turns on. Before slack_alerts_enabled it
-# existed only when the webhook URL was passed in, so the URL had to be in
-# every plan and in the state, and platform-prod had no alerting because
-# nobody passed it (luthersystems/ui-infrastructure#670).
+# Pins how the Slack alert route turns on, and that the Chatbot route has no
+# webhook secret: a URL that Terraform sets is readable in the state, and
+# platform-prod had no alerting because nobody passed one
+# (luthersystems/ui-infrastructure#670).
 
 mock_provider "aws" {
   # The provider checks these values even when it is mocked.
@@ -101,7 +101,7 @@ run "url_passed_in" {
   }
 }
 
-run "enabled_without_url" {
+run "chatbot" {
   command = plan
 
   # Only the monitoring resources: a mock cannot fill the EKS cluster's
@@ -117,18 +117,18 @@ run "enabled_without_url" {
   }
 
   variables {
-    slack_alerts_enabled = true
-    alert_rules          = "groups: []"
+    slack_alerts_chatbot_topic_arn = "arn:aws:sns:us-west-2:210987654321:alerts"
+    alert_rules                    = "groups: []"
   }
 
   assert {
     condition     = length(module.slack_sns_alert_lambda) == 1 && length(aws_prometheus_alert_manager_definition.alerts) == 1
-    error_message = "slack_alerts_enabled must create the route"
+    error_message = "a Chatbot topic must create the route"
   }
 
   assert {
-    condition     = length(aws_secretsmanager_secret.slack_alerts_web_hook_url) == 1 && length(aws_secretsmanager_secret_version.slack_alerts_web_hook_url_secret) == 0
-    error_message = "the secret must start empty: a value set by Terraform is readable in the state"
+    condition     = length(aws_secretsmanager_secret.slack_alerts_web_hook_url) == 0 && length(aws_secretsmanager_secret_version.slack_alerts_web_hook_url_secret) == 0
+    error_message = "the Chatbot route must not create a webhook secret"
   }
 
   assert {
@@ -137,7 +137,7 @@ run "enabled_without_url" {
   }
 }
 
-run "enabled_without_rules" {
+run "chatbot_without_rules" {
   command = plan
 
   # Only the monitoring resources: a mock cannot fill the EKS cluster's
@@ -153,7 +153,7 @@ run "enabled_without_rules" {
   }
 
   variables {
-    slack_alerts_enabled = true
+    slack_alerts_chatbot_topic_arn = "arn:aws:sns:us-west-2:210987654321:alerts"
   }
 
   expect_failures = [aws_prometheus_rule_group_namespace.alert_rules]

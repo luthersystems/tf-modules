@@ -91,8 +91,8 @@ resource "aws_prometheus_rule_group_namespace" "alert_rules" {
   # that passes the webhook URL has the defaults already and keeps them.
   lifecycle {
     precondition {
-      condition     = !var.slack_alerts_enabled || var.alert_rules != ""
-      error_message = "slack_alerts_enabled needs alert_rules: the default rules do not fit the metrics this module collects."
+      condition     = var.slack_alerts_chatbot_topic_arn == "" || var.alert_rules != ""
+      error_message = "slack_alerts_chatbot_topic_arn needs alert_rules: the default rules do not fit the metrics this module collects."
     }
   }
 }
@@ -146,7 +146,7 @@ locals {
 }
 
 resource "aws_secretsmanager_secret" "slack_alerts_web_hook_url" {
-  count = local.alerts ? 1 : 0
+  count = local.alerts && !local.alerts_chatbot ? 1 : 0
 
   name       = module.luthername_slack_alerts_web_hook_url_secret.name
   kms_key_id = local.slack_secret_kms_arn
@@ -154,12 +154,8 @@ resource "aws_secretsmanager_secret" "slack_alerts_web_hook_url" {
   tags = module.luthername_slack_alerts_web_hook_url_secret.tags
 }
 
-# Only when the caller passes the URL. With slack_alerts_enabled alone the
-# secret starts empty and an operator puts the value, because a value set here
-# is readable in the Terraform state and must be passed on every run: a CI run
-# without it would destroy the alerting.
 resource "aws_secretsmanager_secret_version" "slack_alerts_web_hook_url_secret" {
-  count = local.alerts && var.slack_alerts_web_hook_url_secret != "" ? 1 : 0
+  count = local.alerts && !local.alerts_chatbot ? 1 : 0
 
   secret_id     = aws_secretsmanager_secret.slack_alerts_web_hook_url[0].id
   secret_string = var.slack_alerts_web_hook_url_secret
@@ -170,7 +166,10 @@ resource "aws_secretsmanager_secret_version" "slack_alerts_web_hook_url_secret" 
 }
 
 locals {
-  alerts = var.monitoring && (var.slack_alerts_enabled || var.slack_alerts_web_hook_url_secret != "")
+  # Chatbot wins when both are set, so a caller can move off a webhook without
+  # losing the route in between.
+  alerts_chatbot = var.slack_alerts_chatbot_topic_arn != ""
+  alerts         = var.monitoring && (local.alerts_chatbot || var.slack_alerts_web_hook_url_secret != "")
 }
 
 module "slack_sns_alert_lambda" {
@@ -182,7 +181,8 @@ module "slack_sns_alert_lambda" {
   luther_project          = var.luther_project
   luther_env              = var.luther_env
   org_name                = "luther"
-  web_hook_url_secret_arn = aws_secretsmanager_secret.slack_alerts_web_hook_url[0].arn
+  chatbot_topic_arn       = var.slack_alerts_chatbot_topic_arn
+  web_hook_url_secret_arn = one(aws_secretsmanager_secret.slack_alerts_web_hook_url[*].arn)
   secret_kms_key_id       = local.slack_secret_kms_arn
   sns_topic_arn           = aws_sns_topic.alerts[0].arn
   lambda_runtime          = var.lambda_runtime
@@ -268,11 +268,6 @@ alertmanager_config: |
           key: severity
           value: SEV2
 EOT
-}
-
-output "slack_alerts_web_hook_url_secret_name" {
-  description = "Secrets Manager secret that holds the Slack webhook URL. With slack_alerts_enabled and no URL passed in, put the value here. Null when alerts are off."
-  value       = local.alerts ? aws_secretsmanager_secret.slack_alerts_web_hook_url[0].name : null
 }
 
 output "prometheus_workspace_id" {
