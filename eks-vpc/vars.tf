@@ -528,6 +528,11 @@ variable "slack_alerts_chatbot_topic_arn" {
     keep in Secrets Manager and in the Terraform state. Needs monitoring and
     alert_rules. The topic and its KMS key must admit the role of the alert
     Lambda (aws-lambda-sns-slack-alerts).
+
+    Write the ARN out: it decides which resources exist, so an attribute of a
+    topic that is not created yet fails the plan. A caller that moves here from
+    a webhook loses the webhook secret, and AWS reserves its name for 30 days:
+    to go back in that time, restore the secret and import it first.
   EOT
 }
 
