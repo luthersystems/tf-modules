@@ -7,7 +7,7 @@
 // removed callback handlers from the runtime. With only the runtime changed,
 // the Slack alert functions would have deployed cleanly and then sent nothing.
 //
-// Secrets Manager and Slack are fakes, so a pass does not cover the AWS SDK
+// Secrets Manager, SNS and Slack are fakes, so a pass does not cover the AWS SDK
 // that the Lambda runtime bundles.
 //
 // Run: node --test scripts/lambda-handlers.test.js
@@ -26,7 +26,7 @@ const root = path.join(__dirname, '..');
 const WEBHOOK = 'https://hooks.slack.test/services/T/B/x?y=1';
 
 // What the fakes do in the current test, and the requests Slack got.
-let secret, slack, sent;
+let secret, slack, sent, publish, published;
 
 class SecretsManager {
     async getSecretValue({ SecretId }) {
@@ -35,9 +35,20 @@ class SecretsManager {
     }
 }
 
+class SNS {
+    constructor({ region }) {
+        this.region = region;
+    }
+    async publish(input) {
+        publish();
+        published.push({ region: this.region, ...input });
+    }
+}
+
 const load = Module._load;
 Module._load = function (request, ...rest) {
     if (request === '@aws-sdk/client-secrets-manager') return { SecretsManager };
+    if (request === '@aws-sdk/client-sns') return { SNS };
     return load.call(this, request, ...rest);
 };
 
@@ -63,7 +74,7 @@ for (const f of ['log', 'info', 'error']) console[f] = () => {};
 
 function loadHandler(module, env = {}) {
     Object.assign(process.env, {
-        slackChannel: 'alerts', webHookUrlSecretId: 'secret-arn', webHookUrlSecretRegion: 'us-west-2', ...env,
+        chatbotTopicArn: '', slackChannel: 'alerts', webHookUrlSecretId: 'secret-arn', webHookUrlSecretRegion: 'us-west-2', ...env,
     });
     const file = path.join(root, module, 'files/index.js');
     delete require.cache[file];
@@ -74,6 +85,8 @@ test.beforeEach(() => {
     secret = () => ({ SecretString: WEBHOOK });
     slack = 200;
     sent = [];
+    publish = () => {};
+    published = [];
 });
 
 const snsEvent = { Records: [{ Sns: { Subject: 'subject', Message: 'disk full: é' } }] };
@@ -131,6 +144,35 @@ for (const [module, event] of modules) {
         assert.equal(sent.length, 1);
     });
 }
+
+const chatbot = { chatbotTopicArn: 'arn:aws:sns:us-east-1:123456789012:alerts' };
+
+test('aws-lambda-sns-slack-alerts: publishes for Chatbot and uses no webhook', async () => {
+    secret = () => { throw new Error('must not read a secret'); };
+    await loadHandler('aws-lambda-sns-slack-alerts', chatbot)(snsEvent, {});
+    assert.equal(sent.length, 0);
+    assert.equal(published.length, 1);
+    assert.equal(published[0].TopicArn, chatbot.chatbotTopicArn);
+    assert.equal(published[0].region, 'us-east-1');
+    assert.deepEqual(JSON.parse(published[0].Message), {
+        version: '1.0',
+        source: 'custom',
+        content: { textType: 'client-markdown', title: 'subject', description: 'disk full: é' },
+    });
+});
+
+test('aws-lambda-sns-slack-alerts: cuts what Chatbot would drop as too long', async () => {
+    const event = { Records: [{ Sns: { Subject: 's'.repeat(300), Message: 'm'.repeat(9000) } }] };
+    await loadHandler('aws-lambda-sns-slack-alerts', chatbot)(event, {});
+    const { content } = JSON.parse(published[0].Message);
+    assert.ok(content.title.length <= 250);
+    assert.ok(content.description.length <= 8000);
+});
+
+test('aws-lambda-sns-slack-alerts: fails, so Lambda retries, when the publish fails', async () => {
+    publish = () => { throw new Error('AuthorizationError'); };
+    await assert.rejects(loadHandler('aws-lambda-sns-slack-alerts', chatbot)(snsEvent, {}), /AuthorizationError/);
+});
 
 test('aws-lambda-cloudwatch-logs-slack-alerts: ignores events below the minimum severity', async () => {
     const handler = loadHandler('aws-lambda-cloudwatch-logs-slack-alerts', { minSeverityLevel: 'MED' });

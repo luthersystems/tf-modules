@@ -46,7 +46,7 @@ module "eks_vpc" {
   cni_enable_network_policy = var.cni_enable_network_policy
 
   slack_alerts_web_hook_url_secret = var.slack_alerts_web_hook_url_secret
-  slack_alerts_enabled             = var.slack_alerts_enabled
+  slack_alerts_chatbot_topic_arn   = var.slack_alerts_chatbot_topic_arn
   alert_rules                      = var.alert_rules
   lambda_runtime                   = var.lambda_runtime
 
@@ -120,11 +120,6 @@ output "grafana_api_key" {
 
 output "prometheus_endpoint" {
   value = module.eks_vpc.prometheus_endpoint
-}
-
-output "slack_alerts_web_hook_url_secret_name" {
-  description = "Secrets Manager secret to put the Slack webhook URL in. Null when alerts are off."
-  value       = module.eks_vpc.slack_alerts_web_hook_url_secret_name
 }
 
 output "grafana_endpoint_url" {

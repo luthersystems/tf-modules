@@ -1,8 +1,11 @@
 'use strict';
 
 const { SecretsManager } = require('@aws-sdk/client-secrets-manager');
+const { SNS } = require('@aws-sdk/client-sns');
 const https = require('https');
 
+// When set, AWS Chatbot posts the alert and there is no webhook.
+const chatbotTopicArn = process.env['chatbotTopicArn'];
 const slackChannel = process.env['slackChannel'];
 const webHookUrlSecretId = process.env['webHookUrlSecretId'];
 const secretsManagerRegion = process.env['webHookUrlSecretRegion'];
@@ -51,6 +54,27 @@ async function postMessage(message) {
     });
 }
 
+// Publishes the alert for AWS Chatbot to post. Chatbot posts nothing for plain
+// text, only its custom notification format, and it drops one that is over its
+// length limits (250 for the title, 8000 for the description) without an error
+// here. So cut a long alert: part of it is better than none of it.
+async function publishToChatbot(subject, message) {
+    const content = {
+        textType: 'client-markdown',
+        description: message.slice(0, 7900)
+    };
+    if (subject) {
+        content.title = subject.slice(0, 250);
+    }
+    // The topic can be in another region than the Lambda.
+    const sns = new SNS({ region: chatbotTopicArn.split(':')[3] });
+    await sns.publish({
+        TopicArn: chatbotTopicArn,
+        Message: JSON.stringify({ version: '1.0', source: 'custom', content })
+    });
+    console.info('Alert published for Chatbot');
+}
+
 async function processEvent(subject, message) {
     const attachment = [{
         "text": message
@@ -78,5 +102,9 @@ async function processEvent(subject, message) {
 exports.handler = async (event) => {
     console.log('Received event:', JSON.stringify(event, null, 4));
     const record = event.Records[0].Sns;
-    await processEvent(record.Subject, record.Message);
+    if (chatbotTopicArn) {
+        await publishToChatbot(record.Subject, record.Message);
+    } else {
+        await processEvent(record.Subject, record.Message);
+    }
 };

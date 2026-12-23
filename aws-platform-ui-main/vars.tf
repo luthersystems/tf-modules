@@ -270,15 +270,15 @@ variable "lambda_runtime" {
   description = "Node.js runtime of the monitoring Lambdas. The default needs AWS provider 6.58 or later; nodejs22.x works on 5.x."
 }
 
-variable "slack_alerts_enabled" {
-  type        = bool
-  default     = false
+variable "slack_alerts_chatbot_topic_arn" {
+  type        = string
+  default     = ""
   description = <<-EOT
-    Create the Slack alert route without passing the webhook URL. The secret is
-    created empty; put the URL in it by hand (output
-    slack_alerts_web_hook_url_secret_name). This keeps the URL out of the
-    Terraform state and out of every plan. Needs monitoring and alert_rules.
-    Passing slack_alerts_web_hook_url_secret still turns the route on as well.
+    SNS topic that AWS Chatbot posts to Slack, in this or another account.
+    Setting it turns the Slack alerts on with no webhook, so there is no URL to
+    keep in Secrets Manager and in the Terraform state. Needs monitoring and
+    alert_rules. The topic and its KMS key must admit the role of the alert
+    Lambda (aws-lambda-sns-slack-alerts).
   EOT
 }
 
@@ -295,5 +295,5 @@ variable "prom_node_metrics" {
 variable "alert_rules" {
   type        = string
   default     = ""
-  description = "Prometheus rules file (YAML) for the alerts. Empty uses the eks-vpc default rules, which need a node exporter and a metrics page on every pod. Required with slack_alerts_enabled."
+  description = "Prometheus rules file (YAML) for the alerts. Empty uses the eks-vpc default rules, which need a node exporter and a metrics page on every pod. Required with slack_alerts_chatbot_topic_arn."
 }

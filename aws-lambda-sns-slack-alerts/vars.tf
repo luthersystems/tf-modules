@@ -15,7 +15,22 @@ variable "org_name" {
 }
 
 variable "web_hook_url_secret_arn" {
-  type = string
+  type        = string
+  default     = ""
+  description = "Secrets Manager secret that holds the Slack webhook URL. Not used with chatbot_topic_arn."
+}
+
+variable "chatbot_topic_arn" {
+  type        = string
+  default     = ""
+  description = <<-EOT
+    SNS topic that AWS Chatbot (Amazon Q Developer in chat applications) posts
+    to Slack. When set, the Lambda publishes there and uses no webhook, so
+    there is no secret to store or rotate. The topic may be in another account:
+    Chatbot reads only topics of its own account, and Amazon Managed Prometheus
+    sends only to topics of its own, so one of them needs this hop. The topic
+    and its KMS key must admit this Lambda's role.
+  EOT
 }
 
 variable "web_hook_url_secret_region" {
@@ -24,7 +39,9 @@ variable "web_hook_url_secret_region" {
 }
 
 variable "secret_kms_key_id" {
-  type = string
+  type        = string
+  default     = ""
+  description = "KMS key of the webhook secret. Not used with chatbot_topic_arn."
 }
 
 variable "slack_channel" {
