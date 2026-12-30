@@ -47,7 +47,7 @@ run "standard_by_default" {
   }
 }
 
-run "class_reaches_the_group_and_its_trigger" {
+run "class_reaches_a_new_group" {
   command = plan
 
   plan_options {
@@ -61,12 +61,6 @@ run "class_reaches_the_group_and_its_trigger" {
   assert {
     condition     = aws_cloudwatch_log_group.eks_cluster.log_group_class == "INFREQUENT_ACCESS"
     error_message = "a new group must get the class the caller asked for"
-  }
-
-  # The group ignores its own class, so only the trigger can change it later.
-  assert {
-    condition     = terraform_data.eks_cluster_log_group_class.input == "INFREQUENT_ACCESS"
-    error_message = "the replace trigger must follow the variable"
   }
 }
 

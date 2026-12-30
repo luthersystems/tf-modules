@@ -459,11 +459,12 @@ variable "eks_cluster_log_group_class" {
   description = <<-EOT
     CloudWatch class of the EKS control-plane log group: STANDARD, or INFREQUENT_ACCESS (AWS now calls it Essentials), which costs half as much per GB ingested. INFREQUENT_ACCESS logs can be read only with Logs Insights: no live tail, metric filters or subscription filters.
 
-    AWS cannot change the class of a log group, so a change replaces the group and deletes its logs. EKS creates a deleted log group again, in the STANDARD class, while it still has logs to send, and the replacement then fails because the group exists. So change the class of a running cluster in two applies:
-    1. Upgrade to a module version that has this variable, and set eks_cluster_log_types = [].
-    2. A few minutes later, set this variable and restore eks_cluster_log_types.
+    AWS cannot change the class of a log group, and Terraform cannot replace this one (see aws_cloudwatch_log_group.eks_cluster in eks-vpc). So on a running cluster, a new value fails the plan until the group is deleted by hand:
+    1. Leave this variable at the class the group has now (put it back if you changed it), set eks_cluster_log_types = [] and apply. EKS creates a deleted group again, in the STANDARD class, while it still sends logs.
+    2. A few minutes later, delete the log group /aws/eks/<cluster name>/cluster. This deletes its logs.
+    3. Set this variable, restore eks_cluster_log_types and apply.
 
-    Control-plane events between the two applies are never recorded. If the second apply fails, logging stays off until one succeeds, so check that the log types are back on.
+    Control-plane events between the two applies are never recorded, so check that the log types are back on.
   EOT
   type        = string
   default     = "STANDARD"
