@@ -67,9 +67,10 @@ module "eks_vpc" {
 
   coredns_rewrite_rules = var.coredns_rewrite_rules
 
-  eks_cluster_log_types = var.eks_cluster_log_types
-  prom_scrape_interval  = var.prom_scrape_interval
-  prom_node_metrics     = var.prom_node_metrics
+  eks_cluster_log_types       = var.eks_cluster_log_types
+  eks_cluster_log_group_class = var.eks_cluster_log_group_class
+  prom_scrape_interval        = var.prom_scrape_interval
+  prom_node_metrics           = var.prom_node_metrics
 
   providers = {
     aws           = aws

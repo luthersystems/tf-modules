@@ -25,6 +25,33 @@ resource "aws_cloudwatch_log_group" "eks_cluster" {
   # Cannot depend on the aws_eks_cluster.app resource.
   name              = "/aws/eks/${module.luthername_eks_cluster.names[0]}/cluster"
   retention_in_days = 7
+  log_group_class   = var.eks_cluster_log_group_class
+
+  # AWS renamed INFREQUENT_ACCESS to ESSENTIALS and returns the new name since
+  # December 2026, but the AWS provider (6.73) accepts only the old one. The
+  # two never match, and a class change replaces the group, so without
+  # ignore_changes every apply would delete the logs. The class still changes
+  # when the variable does, through the trigger below.
+  lifecycle {
+    ignore_changes       = [log_group_class]
+    replace_triggered_by = [terraform_data.eks_cluster_log_group_class]
+
+    # ignore_changes also hides a group that really has the wrong class, which
+    # would cost twice as much with no sign of it. So compare the live class,
+    # and accept AWS's new name for INFREQUENT_ACCESS.
+    postcondition {
+      condition     = replace(coalesce(self.log_group_class, "STANDARD"), "ESSENTIALS", "INFREQUENT_ACCESS") == var.eks_cluster_log_group_class
+      error_message = "The EKS log group's class is ${coalesce(self.log_group_class, "STANDARD")}, not ${var.eks_cluster_log_group_class}. Follow the steps in the description of eks_cluster_log_group_class. If EKS created the group, delete it and apply again; do not import it."
+    }
+  }
+}
+
+# Replaces the log group when the class variable changes, because the group
+# itself ignores its class (see above). Terraform does not count the creation
+# of this resource as a change, so upgrading the module and setting the class
+# in one apply would keep the old class; the postcondition above fails that plan.
+resource "terraform_data" "eks_cluster_log_group_class" {
+  input = var.eks_cluster_log_group_class
 }
 
 resource "aws_eks_cluster" "app" {

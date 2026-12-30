@@ -222,6 +222,25 @@ variable "eks_cluster_log_types" {
   default     = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
 }
 
+variable "eks_cluster_log_group_class" {
+  description = <<-EOT
+    CloudWatch class of the EKS control-plane log group: STANDARD, or INFREQUENT_ACCESS (AWS now calls it Essentials), which costs half as much per GB ingested. INFREQUENT_ACCESS logs can be read only with Logs Insights: no live tail, metric filters or subscription filters.
+
+    AWS cannot change the class of a log group, so a change replaces the group and deletes its logs. EKS creates a deleted log group again, in the STANDARD class, while it still has logs to send, and the replacement then fails because the group exists. So change the class of a running cluster in two applies:
+    1. Upgrade to a module version that has this variable, and set eks_cluster_log_types = [].
+    2. A few minutes later, set this variable and restore eks_cluster_log_types.
+
+    Control-plane events between the two applies are never recorded. If the second apply fails, logging stays off until one succeeds, so check that the log types are back on.
+  EOT
+  type        = string
+  default     = "STANDARD"
+
+  validation {
+    condition     = contains(["STANDARD", "INFREQUENT_ACCESS"], var.eks_cluster_log_group_class)
+    error_message = "eks_cluster_log_group_class must be STANDARD or INFREQUENT_ACCESS. The AWS provider does not accept the new name, ESSENTIALS, yet."
+  }
+}
+
 variable "prom_scrape_interval" {
   description = "Prometheus scrape interval for the in-cluster scraper."
   type        = string
