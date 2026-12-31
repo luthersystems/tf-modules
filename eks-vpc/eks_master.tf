@@ -27,31 +27,28 @@ resource "aws_cloudwatch_log_group" "eks_cluster" {
   retention_in_days = 7
   log_group_class   = var.eks_cluster_log_group_class
 
-  # AWS renamed INFREQUENT_ACCESS to ESSENTIALS and returns the new name since
-  # December 2026, but the AWS provider (6.73) accepts only the old one. The
-  # two never match, and a class change replaces the group, so without
-  # ignore_changes every apply would delete the logs. The class still changes
-  # when the variable does, through the trigger below.
+  # Terraform sets the class only when it creates the group, and never replaces
+  # the group to change it. A replacement cannot work: the node launch template
+  # uses create_before_destroy, Terraform extends that to everything the
+  # template depends on, and AWS refuses a second group with this fixed name.
+  # The apply would fail halfway, with logging off.
+  #
+  # AWS also renamed INFREQUENT_ACCESS to ESSENTIALS and returns the new name
+  # since December 2026, but the AWS provider (6.73) accepts only the old one.
+  # The two never match, so without ignore_changes every plan would replace
+  # the group.
   lifecycle {
-    ignore_changes       = [log_group_class]
-    replace_triggered_by = [terraform_data.eks_cluster_log_group_class]
+    ignore_changes = [log_group_class]
 
     # ignore_changes also hides a group that really has the wrong class, which
     # would cost twice as much with no sign of it. So compare the live class,
-    # and accept AWS's new name for INFREQUENT_ACCESS.
+    # and accept AWS's new name for INFREQUENT_ACCESS. This also stops a class
+    # change at plan time, before anything is touched.
     postcondition {
       condition     = replace(coalesce(self.log_group_class, "STANDARD"), "ESSENTIALS", "INFREQUENT_ACCESS") == var.eks_cluster_log_group_class
-      error_message = "The EKS log group's class is ${coalesce(self.log_group_class, "STANDARD")}, not ${var.eks_cluster_log_group_class}. Follow the steps in the description of eks_cluster_log_group_class. If EKS created the group, delete it and apply again; do not import it."
+      error_message = "The EKS log group's class is ${coalesce(self.log_group_class, "STANDARD")}, not ${var.eks_cluster_log_group_class}. AWS cannot change it in place. Put the variable back, then follow the steps in the description of eks_cluster_log_group_class, which delete the group and its logs. Do not import a group that EKS created."
     }
   }
-}
-
-# Replaces the log group when the class variable changes, because the group
-# itself ignores its class (see above). Terraform does not count the creation
-# of this resource as a change, so upgrading the module and setting the class
-# in one apply would keep the old class; the postcondition above fails that plan.
-resource "terraform_data" "eks_cluster_log_group_class" {
-  input = var.eks_cluster_log_group_class
 }
 
 resource "aws_eks_cluster" "app" {
