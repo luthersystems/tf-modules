@@ -242,6 +242,22 @@ variable "eks_cluster_log_group_class" {
   }
 }
 
+variable "prom_managed_scraper" {
+  type        = bool
+  default     = true
+  description = <<-EOT
+    Run AWS's managed collector, which scrapes the cluster and sends the
+    samples to the AMP workspace. It costs $0.04 an hour (about $29 a month)
+    before the first sample. A cluster with spare room can run its own
+    collector instead: set false, and deploy one that writes to the workspace
+    as the service account "prometheus" in the namespace "prometheus", whose
+    IAM role this module makes either way. Deploy it first and check that its
+    samples arrive, because the alert rules go silent without them. The other
+    prom_* scrape inputs shape only the managed collector. On by default, so a
+    new ref does not stop the metrics of an existing caller.
+  EOT
+}
+
 variable "prom_scrape_interval" {
   description = "Prometheus scrape interval for the in-cluster scraper."
   type        = string
