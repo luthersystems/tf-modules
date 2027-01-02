@@ -569,7 +569,7 @@ output "prometheus_query_role_arn" {
 }
 
 resource "aws_prometheus_scraper" "k8s" {
-  count = local.monitoring ? 1 : 0
+  count = local.monitoring && var.prom_managed_scraper ? 1 : 0
 
   source {
     eks {
@@ -599,5 +599,5 @@ resource "aws_prometheus_scraper" "k8s" {
 }
 
 output "aws_prometheus_scraper_role_arn" {
-  value = local.monitoring ? aws_prometheus_scraper.k8s[0].role_arn : null
+  value = one(aws_prometheus_scraper.k8s[*].role_arn)
 }

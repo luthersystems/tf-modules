@@ -71,6 +71,11 @@ run "off_by_default" {
   }
 
   assert {
+    condition     = length(aws_prometheus_scraper.k8s) == 1
+    error_message = "a new ref must not remove the managed collector of an existing caller"
+  }
+
+  assert {
     condition     = length(module.slack_sns_alert_lambda) == 0 && length(aws_secretsmanager_secret.slack_alerts_web_hook_url) == 0
     error_message = "monitoring alone must not create the alert route"
   }
@@ -212,5 +217,34 @@ run "node_metrics_on" {
       [for r in j.metric_relabel_configs : r.action] if j.job_name == "cadvisor"
     ]) == ["keep"]
     error_message = "cadvisor must keep the node metrics and not drop them again"
+  }
+}
+
+# A cluster that runs its own collector: no managed one and its hourly fee,
+# but still the workspace, the rules and the role the own collector writes as.
+run "own_collector" {
+  command = plan
+
+  plan_options {
+    target = [
+      aws_prometheus_scraper.k8s,
+      aws_prometheus_rule_group_namespace.alert_rules,
+      module.prometheus_service_account_iam_role,
+    ]
+  }
+
+  variables {
+    prom_managed_scraper             = false
+    slack_alerts_web_hook_url_secret = "https://hooks.example.com/test"
+  }
+
+  assert {
+    condition     = length(aws_prometheus_scraper.k8s) == 0
+    error_message = "prom_managed_scraper = false must remove the managed collector"
+  }
+
+  assert {
+    condition     = length(aws_prometheus_workspace.k8s) == 1 && length(aws_prometheus_rule_group_namespace.alert_rules) == 1 && length(module.prometheus_service_account_iam_role) == 1
+    error_message = "the workspace, the alert rules and the collector's IAM role must stay"
   }
 }

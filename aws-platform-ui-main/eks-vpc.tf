@@ -71,6 +71,7 @@ module "eks_vpc" {
   eks_cluster_log_group_class = var.eks_cluster_log_group_class
   prom_scrape_interval        = var.prom_scrape_interval
   prom_node_metrics           = var.prom_node_metrics
+  prom_managed_scraper        = var.prom_managed_scraper
 
   providers = {
     aws           = aws
